@@ -1,0 +1,138 @@
+name: T5 mesh convergence
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/mesh-convergence.yml']
+  workflow_dispatch:
+    inputs:
+      series:
+        description: "Pilot (36 solves) or full (192 solves, after calibration)"
+        type: choice
+        options: [pilot, full]
+        default: pilot
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      series: ${{ steps.plan.outputs.series }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify old article data and new offline tests
+        run: |
+          python -B tools/verify_article_v8.py
+          python -B tools/test_mesh_convergence_study.py
+      - id: plan
+        env:
+          SERIES: ${{ inputs.series || 'pilot' }}
+        run: |
+          echo "series=$SERIES" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(python -B tools/mesh_convergence_study.py plan --series "$SERIES")" >> "$GITHUB_OUTPUT"
+
+  calculate:
+    needs: plan
+    runs-on: windows-latest
+    timeout-minutes: 160
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      FEMM_MODE: windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install verified FEMM 4.2
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $urls = @(
+            "https://downloads.sourceforge.net/project/femm/Current%20Version/femm42bin_x64_21Apr2019_release.exe",
+            "https://www.femm.info/doku/lib/exe/fetch.php?media=upload:files:femm42bin_x64_21apr2019.exe"
+          )
+          $installer = Join-Path $env:RUNNER_TEMP "femm42_setup.exe"
+          $expected = "17384E8990B6305EC8FFEF1F75B6EF091A266B6E49B30C151CD1DACA2E952043"
+          $verified = $false
+          foreach ($url in $urls) {
+            try {
+              Invoke-WebRequest -Uri $url -OutFile $installer -MaximumRedirection 10 -TimeoutSec 60
+              if ((Get-FileHash -Path $installer -Algorithm SHA256).Hash -ne $expected) {
+                throw "FEMM installer SHA256 mismatch"
+              }
+              $verified = $true
+              break
+            } catch {
+              Write-Warning "FEMM download failed: $_"
+            }
+          }
+          if (-not $verified) { throw "Could not download a verified FEMM installer" }
+          $proc = Start-Process -FilePath $installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "FEMM installer exit $($proc.ExitCode)" }
+          $femm = @(
+            "C:\femm42\bin\femm.exe",
+            "C:\Program Files\femm42\bin\femm.exe",
+            "C:\Program Files (x86)\femm42\bin\femm.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $femm) { throw "femm.exe not found" }
+          "FEMM_EXE=$femm" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Solve all four meshes for one geometry
+        shell: pwsh
+        env:
+          R_SMALL: ${{ matrix.r }}
+          R_LARGE: ${{ matrix.R }}
+        run: |
+          python -B tools/mesh_convergence_study.py run --r "$env:R_SMALL" --R "$env:R_LARGE" --out runs/mesh-study --timeout 1800
+          if ($LASTEXITCODE -ne 0) { throw "Mesh study failed" }
+      - name: Upload calculation or partial evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesh-${{ github.run_id }}-${{ github.run_attempt }}-r${{ matrix.r }}-R${{ matrix.R }}
+          path: |
+            runs/mesh-study/**
+            !runs/mesh-study/**/*.node
+            !runs/mesh-study/**/*.ele
+            !runs/mesh-study/**/*.edge
+            !runs/mesh-study/**/*.pbc
+            !runs/mesh-study/**/*.poly
+          if-no-files-found: warn
+          retention-days: 30
+
+  summarize:
+    needs: [plan, calculate]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download this attempt's evidence
+        uses: actions/download-artifact@v4
+        with:
+          pattern: mesh-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: runs/mesh-collected
+      - name: Validate completeness and collect numeric results
+        env:
+          SERIES: ${{ needs.plan.outputs.series }}
+        run: python -B tools/mesh_convergence_study.py summary --series "$SERIES" --out runs/mesh-collected
+      - name: Upload summary, including incomplete-series diagnosis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesh-summary-${{ github.run_id }}-${{ github.run_attempt }}
+          path: runs/mesh-collected/summary.*
+          if-no-files-found: warn
+          retention-days: 30
