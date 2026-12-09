@@ -46,6 +46,7 @@ jobs:
           echo "matrix=$(python -B tools/mesh_convergence_study.py plan --series "$SERIES")" >> "$GITHUB_OUTPUT"
 
   calculate:
+    name: Calculate r=${{ matrix.corner_mm }} mm, R=${{ matrix.arc_mm }} mm
     needs: plan
     runs-on: windows-latest
     timeout-minutes: 160
@@ -97,16 +98,18 @@ jobs:
       - name: Solve all four meshes for one geometry
         shell: pwsh
         env:
-          R_SMALL: ${{ matrix.r }}
-          R_LARGE: ${{ matrix.R }}
+          R_SMALL: ${{ matrix.corner_mm }}
+          R_LARGE: ${{ matrix.arc_mm }}
         run: |
+          Write-Host "Geometry: r=$env:R_SMALL mm; R=$env:R_LARGE mm"
+          if ([int]$env:R_SMALL -notin @(1,4,14) -or [int]$env:R_LARGE -lt 30 -or [int]$env:R_LARGE -gt 180 -or [int]$env:R_LARGE % 10 -ne 0) { throw "Invalid matrix radii" }
           python -B tools/mesh_convergence_study.py run --r "$env:R_SMALL" --R "$env:R_LARGE" --out runs/mesh-study --timeout 1800
           if ($LASTEXITCODE -ne 0) { throw "Mesh study failed" }
       - name: Upload calculation or partial evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: mesh-${{ github.run_id }}-${{ github.run_attempt }}-r${{ matrix.r }}-R${{ matrix.R }}
+          name: mesh-${{ github.run_id }}-${{ github.run_attempt }}-r${{ matrix.corner_mm }}-R${{ matrix.arc_mm }}
           path: |
             runs/mesh-study/**
             !runs/mesh-study/**/*.node
