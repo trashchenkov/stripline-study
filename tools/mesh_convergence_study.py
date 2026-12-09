@@ -23,6 +23,7 @@ FULL_R = tuple(range(30, 181, 10))
 TARGETS = (50_000, 150_000, 350_000, 500_000)
 SCALES = (1.25, 0.65, 0.37, 0.29)
 FINE_PITCH = 0.05
+REFINED_PITCH = 0.025
 COARSE_PITCH = 0.1
 OFFSET = 0.05
 E_LIMIT = 4.0
@@ -66,21 +67,25 @@ def lattice_member(x, y, region, step):
                for v, k in ((x, "x0"), (y, "y0")))
 
 
-def classify_segment(p, contour):
+def classify_segment(p, contour, labels=None):
     # Four segments in the original dome_down: lower arc, right fillet,
     # upper straight, left fillet. Geometry is CCW and starts on lower arc.
     i = min(range(len(contour)), key=lambda j: gm.point_seg_dist(p, contour[j])[0])
-    return ("lower_arc", "right_fillet", "upper_flat", "left_fillet")[i]
+    return (labels or ("lower_arc", "right_fillet", "upper_flat", "left_fillet"))[i]
 
 
 def diagnostic(out_path, geometry, physics, expected_points):
     strip = next(o for o in geometry["objects"] if o["id"] == "strip_conductor")
     contour = gm.contour(strip)
-    if len(contour) != 4 or not isinstance(contour[2], gm.Line):
-        raise ValueError("unexpected T5 segment ordering")
+    labels = geometry.get("study_segment_labels")
+    if labels is None:
+        if len(contour) != 4 or not isinstance(contour[2], gm.Line):
+            raise ValueError("unexpected T5 segment ordering")
+        labels = ("lower_arc", "right_fillet", "upper_flat", "left_fillet")
+    if len(labels) != len(contour) or len(set(labels)) != len(labels):
+        raise ValueError("invalid study segment labels")
     region = physics["sampling"]["region"]
-    maxima = {name: None for name in
-              ("fine", "coarse", "lower_arc", "upper_flat", "right_fillet", "left_fillet")}
+    maxima = {name: None for name in ("fine", "coarse", "refined", *labels)}
     n = coarse_n = 0
     def update(key, field, x, y):
         if maxima[key] is None or field > maxima[key]["E_kV_mm"]:
@@ -99,11 +104,13 @@ def diagnostic(out_path, geometry, physics, expected_points):
                 raise ValueError("sample coordinates/order do not match requested lattice")
             n += 1
             field = math.hypot(ex, ey) / 1e6
-            update("fine", field, x, y)
+            update("refined", field, x, y)
+            if lattice_member(x, y, region, FINE_PITCH):
+                update("fine", field, x, y)
+                update(classify_segment((x,y), contour, labels), field, x, y)
             if lattice_member(x, y, region, COARSE_PITCH):
                 coarse_n += 1
                 update("coarse", field, x, y)
-            update(classify_segment((x,y), contour), field, x, y)
     if n != len(expected_points) or not coarse_n or any(v is None for v in maxima.values()):
         raise ValueError("incomplete diagnostic sampling")
     return maxima, n, coarse_n
@@ -136,21 +143,26 @@ def solve_level(d, geo, ph, mesh, env, timeout, points):
     maxima, n, coarse_n = diagnostic(out, geo, ph, points)
     E = maxima["fine"]["E_kV_mm"]
     E_coarse = maxima["coarse"]["E_kV_mm"]
-    if not math.isclose(E, res["max_E_kV_per_mm"], rel_tol=1e-12):
+    E_refined = maxima["refined"]["E_kV_mm"]
+    if not math.isclose(E_refined, res["max_E_kV_per_mm"], rel_tol=1e-12):
         raise ValueError("field readback mismatch")
     U0 = ph["conductors"]["strip_conductor"]["potential_V"]
     C = res["conductors"]["strip_conductor"]["Q_C"] / U0
     U = U0 * E_LIMIT / E
     return {"physical": True, "mesh": mesh, "elements": res["elements"],
             "nodes": res["nodes"], "seconds": seconds, "E0_kV_mm": E,
-            "E0_at_mm": res["max_E_at"], "E0_coarse_kV_mm": E_coarse,
+            "E0_at_mm": [maxima["fine"]["x_mm"], maxima["fine"]["y_mm"]], "E0_coarse_kV_mm": E_coarse,
+            "sampling_pitch_mm": ph["sampling"]["step_mm"],
+            "E0_refined_kV_mm": E_refined,
+            "E0_refined_at_mm": res["max_E_at"],
+            "refined_sample_rel_change": abs(E_refined-E)/E_refined,
             "sample_rel_change": abs(E-E_coarse)/E, "sample_count": n,
             "coarse_sample_count": coarse_n, "maxima_by_nearest_segment": maxima,
             "C_pF_m": C*1e12, "U_allow_kV": U/1000,
             "W_mJ_m": 0.5*C*U**2*1000, "controls_V": res["controls"]}
 
 
-def run_case(root, r, R, timeout):
+def run_case(root, r, R, timeout, refine=False):
     env = femm_runner.check_environment()
     if env["mode"] != "windows" or not env["physical"]:
         raise RuntimeError("physical native Windows FEMM required")
@@ -158,7 +170,7 @@ def run_case(root, r, R, timeout):
     root = root.resolve() / tag_of(r, R)
     root.mkdir(parents=True, exist_ok=True)
     recipe = {"geometry": geo, "physics": ph, "r_mm": r, "R_mm": R,
-              "meshes": mesh_levels(), "source_hashes": digest_sources(env["femm_exe"]),
+              "meshes": mesh_levels(), "refine_finest": refine, "source_hashes": digest_sources(env["femm_exe"]),
               "git_sha": os.environ.get("GITHUB_SHA", "local")}
     if (root / "recipe.json").exists():
         raise FileExistsError("use a fresh output directory")
@@ -167,7 +179,13 @@ def run_case(root, r, R, timeout):
     for mesh in mesh_levels():
         d = root / f"L{mesh['level']}"
         d.mkdir(parents=True, exist_ok=False)
-        row = solve_level(d, geo, ph, mesh, env, timeout, points)
+        active = ph
+        active_points = points
+        if refine and mesh["level"] == 4:
+            active = json.loads(json.dumps(ph))
+            active["sampling"]["step_mm"] = REFINED_PITCH
+            active_points = femm_lua.sampling_points(geo, active)
+        row = solve_level(d, geo, active, mesh, env, timeout, active_points)
         row.update(r_mm=r, R_mm=R, git_sha=recipe["git_sha"])
         atomic_json(d / "row.json", row)
         print(json.dumps({k: v for k,v in row.items() if k != "maxima_by_nearest_segment"}), flush=True)
@@ -188,6 +206,7 @@ def summarize(root, series):
     root.mkdir(parents=True, exist_ok=True)
     columns = ["r_mm","R_mm","level","target_elements","elements","nodes","seconds",
                "E0_kV_mm","E0_coarse_kV_mm","sample_rel_change","E0_x_mm","E0_y_mm",
+               "sampling_pitch_mm","E0_refined_kV_mm","refined_sample_rel_change","E0_refined_x_mm","E0_refined_y_mm",
                "C_pF_m","U_allow_kV","W_mJ_m","lower_arc","upper_flat","right_fillet","left_fillet",
                "mesh_rel_change_E","mesh_rel_change_C","git_sha"]
     with (root/"summary.csv").open("w",newline="",encoding="utf-8") as f:
@@ -197,6 +216,8 @@ def summarize(root, series):
             rec = {k:row[k] for k in columns if k in row}
             rec.update(level=i,target_elements=row["mesh"]["target_elements"],
                        E0_x_mm=row["E0_at_mm"][0],E0_y_mm=row["E0_at_mm"][1])
+            if "E0_refined_at_mm" in row:
+                rec.update(E0_refined_x_mm=row["E0_refined_at_mm"][0], E0_refined_y_mm=row["E0_refined_at_mm"][1])
             for seg in ("lower_arc","upper_flat","right_fillet","left_fillet"):
                 rec[seg]=row["maxima_by_nearest_segment"][seg]["E_kV_mm"]
             prev=found.get((r,R,i-1))
@@ -226,6 +247,7 @@ def main():
     run.add_argument("--R",type=int,choices=FULL_R,required=True)
     run.add_argument("--out",type=Path,required=True)
     run.add_argument("--timeout",type=int,default=1800)
+    run.add_argument("--refine-finest", action="store_true", help="sample L4 at 0.025 mm; preserve the 0.05 mm maximum")
     summary=sub.add_parser("summary")
     summary.add_argument("--series",choices=("pilot","full"),required=True)
     summary.add_argument("--out",type=Path,required=True)
@@ -233,7 +255,7 @@ def main():
     if a.cmd=="plan":
         print(json.dumps(workflow_matrix(a.series)))
     elif a.cmd=="run":
-        run_case(a.out,a.r,a.R,a.timeout)
+        run_case(a.out,a.r,a.R,a.timeout,a.refine_finest)
     else:
         summarize(a.out,a.series)
 
