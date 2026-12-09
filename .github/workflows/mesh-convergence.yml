@@ -16,6 +16,13 @@ on:
 permissions:
   contents: read
 
+env:
+  PYTHONUTF8: '1'
+
+concurrency:
+  group: mesh-${{ github.ref }}-${{ inputs.series || 'pilot' }}
+  cancel-in-progress: true
+
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -128,11 +135,19 @@ jobs:
         env:
           SERIES: ${{ needs.plan.outputs.series }}
         run: python -B tools/mesh_convergence_study.py summary --series "$SERIES" --out runs/mesh-collected
+      - name: Draw plots from available rows
+        if: always()
+        run: |
+          if test -f runs/mesh-collected/summary.csv; then
+            python -B tools/plot_mesh_convergence.py runs/mesh-collected/summary.csv --out runs/mesh-collected/plots
+          fi
       - name: Upload summary, including incomplete-series diagnosis
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: mesh-summary-${{ github.run_id }}-${{ github.run_attempt }}
-          path: runs/mesh-collected/summary.*
+          path: |
+            runs/mesh-collected/summary.*
+            runs/mesh-collected/plots/**
           if-no-files-found: warn
           retention-days: 30
