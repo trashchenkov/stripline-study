@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       series:
-        description: "Pilot (36 solves) or full (192 solves, after calibration)"
+        description: "Pilot (36 solves) or full (294 solves in two stages)"
         type: choice
         options: [pilot, full]
         default: pilot
