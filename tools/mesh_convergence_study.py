@@ -67,6 +67,16 @@ def lattice_member(x, y, region, step):
                for v, k in ((x, "x0"), (y, "y0")))
 
 
+def refined_points(geometry, physics, fine_points):
+    """Preserve the exact original 0.05 mm subset at mask boundaries."""
+    if physics["sampling"]["step_mm"] != REFINED_PITCH:
+        raise ValueError("refinement pitch must be 0.025 mm")
+    region = physics["sampling"]["region"]
+    dense = femm_lua.sampling_points(geometry, physics)
+    return sorted(set(fine_points) | {p for p in dense
+                  if not lattice_member(*p, region, FINE_PITCH)})
+
+
 def classify_segment(p, contour, labels=None):
     # Four segments in the original dome_down: lower arc, right fillet,
     # upper straight, left fillet. Geometry is CCW and starts on lower arc.
@@ -184,7 +194,7 @@ def run_case(root, r, R, timeout, refine=False):
         if refine and mesh["level"] == 4:
             active = json.loads(json.dumps(ph))
             active["sampling"]["step_mm"] = REFINED_PITCH
-            active_points = femm_lua.sampling_points(geo, active)
+            active_points = refined_points(geo, active, points)
         row = solve_level(d, geo, active, mesh, env, timeout, active_points)
         row.update(r_mm=r, R_mm=R, git_sha=recipe["git_sha"])
         atomic_json(d / "row.json", row)
@@ -201,6 +211,8 @@ def summarize(root, series):
             raise ValueError(f"unexpected, duplicate or nonphysical row: {p}")
         if row["mesh"] != mesh_levels()[key[2]-1]:
             raise ValueError(f"mesh settings mismatch: {p}")
+        if series == "full" and key[0] == 1 and key[2] == 4 and row.get("sampling_pitch_mm") != REFINED_PITCH:
+            raise ValueError(f"missing 0.025 mm refinement: {p}")
         found[key] = row
     missing = sorted(expected - found.keys())
     root.mkdir(parents=True, exist_ok=True)
