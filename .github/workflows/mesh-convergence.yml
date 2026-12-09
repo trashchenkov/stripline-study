@@ -20,15 +20,17 @@ env:
   PYTHONUTF8: '1'
 
 concurrency:
-  group: mesh-${{ github.ref }}-${{ inputs.series || 'pilot' }}
-  cancel-in-progress: true
+  group: mesh-${{ github.ref }}-${{ inputs.series || 'full' }}
+  cancel-in-progress: false
 
 jobs:
   plan:
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[run-full-t5]')
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       series: ${{ steps.plan.outputs.series }}
+      geometry_matrix: ${{ steps.plan.outputs.geometry_matrix }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -38,12 +40,15 @@ jobs:
         run: |
           python -B tools/verify_article_v8.py
           python -B tools/test_mesh_convergence_study.py
+          python -B tools/test_geometry_study.py
+          python -B -m py_compile tools/render_study_report.py
       - id: plan
         env:
-          SERIES: ${{ inputs.series || 'pilot' }}
+          SERIES: ${{ inputs.series || 'full' }}
         run: |
           echo "series=$SERIES" >> "$GITHUB_OUTPUT"
           echo "matrix=$(python -B tools/mesh_convergence_study.py plan --series "$SERIES")" >> "$GITHUB_OUTPUT"
+          echo "geometry_matrix=$(python -B tools/geometry_study.py plan)" >> "$GITHUB_OUTPUT"
 
   calculate:
     name: Calculate r=${{ matrix.corner_mm }} mm, R=${{ matrix.arc_mm }} mm
@@ -100,10 +105,13 @@ jobs:
         env:
           R_SMALL: ${{ matrix.corner_mm }}
           R_LARGE: ${{ matrix.arc_mm }}
+          SERIES: ${{ needs.plan.outputs.series }}
         run: |
           Write-Host "Geometry: r=$env:R_SMALL mm; R=$env:R_LARGE mm"
           if ([int]$env:R_SMALL -notin @(1,4,14) -or [int]$env:R_LARGE -lt 30 -or [int]$env:R_LARGE -gt 180 -or [int]$env:R_LARGE % 10 -ne 0) { throw "Invalid matrix radii" }
-          python -B tools/mesh_convergence_study.py run --r "$env:R_SMALL" --R "$env:R_LARGE" --out runs/mesh-study --timeout 1800
+          $extra = @()
+          if ($env:SERIES -eq "full" -and [int]$env:R_SMALL -eq 1) { $extra += "--refine-finest" }
+          python -B tools/mesh_convergence_study.py run --r "$env:R_SMALL" --R "$env:R_LARGE" --out runs/mesh-study --timeout 1800 @extra
           if ($LASTEXITCODE -ne 0) { throw "Mesh study failed" }
       - name: Upload calculation or partial evidence
         if: always()
@@ -117,6 +125,16 @@ jobs:
             !runs/mesh-study/**/*.edge
             !runs/mesh-study/**/*.pbc
             !runs/mesh-study/**/*.poly
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload lightweight rows for aggregation
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesh-rows-${{ github.run_id }}-${{ github.run_attempt }}-r${{ matrix.corner_mm }}-R${{ matrix.arc_mm }}
+          path: |
+            runs/mesh-study/**/row.json
+            runs/mesh-study/**/recipe.json
           if-no-files-found: warn
           retention-days: 30
 
@@ -132,7 +150,7 @@ jobs:
       - name: Download this attempt's evidence
         uses: actions/download-artifact@v4
         with:
-          pattern: mesh-${{ github.run_id }}-${{ github.run_attempt }}-*
+          pattern: mesh-rows-${{ github.run_id }}-${{ github.run_attempt }}-*
           path: runs/mesh-collected
       - name: Validate completeness and collect numeric results
         env:
@@ -154,3 +172,134 @@ jobs:
             runs/mesh-collected/plots/**
           if-no-files-found: warn
           retention-days: 30
+
+  geometry:
+    name: Geometry ${{ matrix.shape }}, r=${{ matrix.corner_mm }}, R=${{ matrix.arc_mm }}
+    needs: [plan, summarize]
+    if: needs.plan.outputs.series == 'full' && needs.summarize.result == 'success'
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.plan.outputs.geometry_matrix) }}
+    env:
+      FEMM_MODE: windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install verified FEMM 4.2
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $urls = @(
+            "https://downloads.sourceforge.net/project/femm/Current%20Version/femm42bin_x64_21Apr2019_release.exe",
+            "https://www.femm.info/doku/lib/exe/fetch.php?media=upload:files:femm42bin_x64_21apr2019.exe"
+          )
+          $installer = Join-Path $env:RUNNER_TEMP "femm42_setup.exe"
+          $expected = "17384E8990B6305EC8FFEF1F75B6EF091A266B6E49B30C151CD1DACA2E952043"
+          $verified = $false
+          foreach ($url in $urls) {
+            try {
+              Invoke-WebRequest -Uri $url -OutFile $installer -MaximumRedirection 10 -TimeoutSec 60
+              if ((Get-FileHash -Path $installer -Algorithm SHA256).Hash -ne $expected) {
+                throw "FEMM installer SHA256 mismatch"
+              }
+              $verified = $true
+              break
+            } catch {
+              Write-Warning "FEMM download failed: $_"
+            }
+          }
+          if (-not $verified) { throw "Could not download a verified FEMM installer" }
+          $proc = Start-Process -FilePath $installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "FEMM installer exit $($proc.ExitCode)" }
+          $femm = @(
+            "C:\femm42\bin\femm.exe",
+            "C:\Program Files\femm42\bin\femm.exe",
+            "C:\Program Files (x86)\femm42\bin\femm.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $femm) { throw "femm.exe not found" }
+          "FEMM_EXE=$femm" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Solve geometry at L3 and L4
+        shell: pwsh
+        env:
+          SHAPE: ${{ matrix.shape }}
+          R_SMALL: ${{ matrix.corner_mm }}
+          R_LARGE: ${{ matrix.arc_mm }}
+        run: |
+          Write-Host "Shape: $env:SHAPE; r=$env:R_SMALL; R=$env:R_LARGE"
+          python -B tools/geometry_study.py run --shape "$env:SHAPE" --r "$env:R_SMALL" --R "$env:R_LARGE" --out runs/geometry-study --timeout 1800
+          if ($LASTEXITCODE -ne 0) { throw "Geometry study failed" }
+      - name: Upload full geometry evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: geometry-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shape }}-r${{ matrix.corner_mm }}-R${{ matrix.arc_mm }}
+          path: |
+            runs/geometry-study/**
+            !runs/geometry-study/**/*.node
+            !runs/geometry-study/**/*.ele
+            !runs/geometry-study/**/*.edge
+            !runs/geometry-study/**/*.pbc
+            !runs/geometry-study/**/*.poly
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload lightweight geometry rows
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: geometry-rows-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shape }}-r${{ matrix.corner_mm }}-R${{ matrix.arc_mm }}
+          path: |
+            runs/geometry-study/**/row.json
+            runs/geometry-study/**/recipe.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  geometry-summary:
+    needs: [plan, summarize, geometry]
+    if: always() && needs.plan.outputs.series == 'full' && needs.summarize.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download source mesh summary
+        uses: actions/download-artifact@v4
+        with:
+          name: mesh-summary-${{ github.run_id }}-${{ github.run_attempt }}
+          path: runs/mesh-source
+      - name: Download this attempt's geometry rows
+        uses: actions/download-artifact@v4
+        with:
+          pattern: geometry-rows-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: runs/geometry-collected
+      - name: Check completeness and compare shapes
+        run: |
+          python -B tools/geometry_study.py summary --out runs/geometry-collected --source-csv runs/mesh-source/summary.csv --source-report runs/mesh-source/summary.json
+      - name: Build standalone browser report
+        run: |
+          python -B tools/render_study_report.py --mesh runs/mesh-source --geometry runs/geometry-collected --out runs/study-report
+      - name: Upload geometry tables and comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: geometry-summary-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            runs/geometry-collected/geometry.csv
+            runs/geometry-collected/geometry-summary.json
+            runs/geometry-collected/comparison.csv
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Upload complete standalone browser report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: study-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: runs/study-report/**
+          if-no-files-found: error
+          retention-days: 90
