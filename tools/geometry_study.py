@@ -37,6 +37,21 @@ def two_arc(r, R):
             m.gm.Arc((-(A-r),fy),r,math.pi/2+a,math.pi-2*a)]
 
 
+def precise_svg_path(c):
+    """Serialize the new analytic contour without the legacy 6-significant-digit loss."""
+    def fmt(v):
+        return f"{v:.12f}".rstrip("0").rstrip(".") or "0"
+    def xy(p):
+        return f"{fmt(p[0])},{fmt(-p[1])}"
+    parts=["M"+xy(c[0].a)]
+    for i,s in enumerate(c):
+        end=c[0].a if i==len(c)-1 else s.b
+        large=int(abs(s.sweep)>math.pi)
+        sweep=int(s.sweep<0)
+        parts.append(f"A{fmt(s.r)},{fmt(s.r)} 0 {large} {sweep} {xy(end)}")
+    return " ".join(parts+["Z"])
+
+
 def geometry_cases():
     return [("double",r,R) for r,R in m.cases("full")] + [
             ("rectangle",r,BASELINE_R) for r in m.RADII]
@@ -72,7 +87,7 @@ def prepare(shape,r,R):
     obj=conductor(geo)
     obj.clear()
     if shape=="double":
-        obj.update(id="strip_conductor",type="path",d=m.gm.to_svg_path(c))
+        obj.update(id="strip_conductor",type="path",d=precise_svg_path(c))
         geo["study_segment_labels"]=list(DOUBLE_LABELS)
     else:
         # Same bounding box and 6 mm insulation gaps as double at R=120;
@@ -93,7 +108,7 @@ def prepare(shape,r,R):
                           {"id":"gap_mid_top","x":0,"y":actual_y1+GAP/2}]
     dims=dimensions(geo)
     if abs(dims["width_mm"]-40)>1e-3 or any(abs(dims[k]-GAP)>1e-3 for k in ("gap_top_mm","gap_bottom_mm")):
-        raise ValueError("study width or gap changed")
+        raise ValueError(f"study width or gap changed: {shape=} {r=} {R=} {dims=}")
     return geo,ph
 
 
