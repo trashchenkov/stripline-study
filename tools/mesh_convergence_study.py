@@ -32,6 +32,11 @@ def cases(series):
     return [(r, R) for r in RADII for R in (PILOT_R if series == "pilot" else FULL_R)]
 
 
+def workflow_matrix(series):
+    # GitHub Actions expression property names are case insensitive.
+    return {"include": [{"corner_mm": r, "arc_mm": R} for r, R in cases(series)]}
+
+
 def mesh_levels():
     return [
         {"level": i, "target_elements": target, "boundary_elem_mm": 0.05 * scale,
@@ -226,7 +231,7 @@ def main():
     summary.add_argument("--out",type=Path,required=True)
     a=ap.parse_args()
     if a.cmd=="plan":
-        print(json.dumps({"include":[{"r":r,"R":R} for r,R in cases(a.series)]}))
+        print(json.dumps(workflow_matrix(a.series)))
     elif a.cmd=="run":
         run_case(a.out,a.r,a.R,a.timeout)
     else:
