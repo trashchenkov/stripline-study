@@ -40,6 +40,19 @@ class MeshStudyTests(unittest.TestCase):
         self.assertFalse(m.lattice_member(-29.95,-19.6,region,0.1))
         self.assertFalse(m.lattice_member(-29.9,-19.65,region,0.1))
 
+    def test_workflow_matrix_case_insensitive(self):
+        for series, expected in (("pilot", 9), ("full", 48)):
+            rows = m.workflow_matrix(series)["include"]
+            self.assertEqual(len(rows), expected)
+            pairs = set()
+            for row in rows:
+                folded = {key.casefold(): value for key, value in row.items()}
+                self.assertEqual(len(folded), len(row))
+                self.assertEqual(set(folded), {"corner_mm", "arc_mm"})
+                self.assertIn(folded["corner_mm"], m.RADII)
+                pairs.add((folded["corner_mm"], folded["arc_mm"]))
+            self.assertEqual(pairs, set(m.cases(series)))
+
     def test_summary_rejects_incomplete(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)
