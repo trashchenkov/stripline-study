@@ -1,0 +1,158 @@
+name: Consolidate T5 verified results (no FEMM)
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/consolidate-t5-48402074060.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: consolidate-t5-48402074060
+  cancel-in-progress: false
+
+jobs:
+  consolidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '814ca739febac9f4c6a74af9ff30e6701dd045b2'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download immutable artifact IDs and verify SHA256
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: '814ca739febac9f4c6a74af9ff30e6701dd045b2'
+          MANIFEST: |
+            {"id":16335915710,"name":"mesh-summary-48402074060-1","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:440d583291bfa179dbc019b6b46baa534b67fa1be54cf025153c7a6cd9b891f6","size":34708,"kind":"mesh"}
+            {"id":16333948940,"name":"geometry-rows-48402074060-1-double-r1-R100","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:39a688c1300f47fb4714fc4113c79287a3373fb9c9a4ef3da27cbfeb3cef4cb2","size":4141,"kind":"geometry"}
+            {"id":16334697470,"name":"geometry-rows-48402074060-1-double-r1-R110","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:506c4f5cfa6ed45f99c4ed94e49d6e5572a9cb8aed59e5c8baaa5eb07ca15c53","size":4140,"kind":"geometry"}
+            {"id":16336312046,"name":"geometry-rows-48402074060-1-double-r1-R120","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:370c34c0e77de61e71844e1bfab0a0449be6c919e80f7710c8d30070d47e6d8b","size":4145,"kind":"geometry"}
+            {"id":16334597677,"name":"geometry-rows-48402074060-1-double-r1-R130","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:64363fa55762fd05fde8efad8fe59fe3b7291a9e482011570dbcd3c4abde4090","size":4144,"kind":"geometry"}
+            {"id":16335681702,"name":"geometry-rows-48402074060-1-double-r1-R140","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:1a5193a0501531420d97a2ef96cf047fefa5e8ee864acd42d7f96f1814ddab64","size":4137,"kind":"geometry"}
+            {"id":16335037976,"name":"geometry-rows-48402074060-1-double-r1-R150","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:7cfa90cf44018b7c8a5ee7a958e7ed03a2b7c94c2f9e3efbdbcdb79ab5258a07","size":4116,"kind":"geometry"}
+            {"id":16336531862,"name":"geometry-rows-48402074060-1-double-r1-R160","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:c8b1b8d0224745d150c86afe0bf5104253061a422525d09c9c036b090ba89060","size":4111,"kind":"geometry"}
+            {"id":16335982904,"name":"geometry-rows-48402074060-1-double-r1-R170","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:16b088a663d87309273e03ec2007ef804a38030c7f415eb6c9a0bc2ab88f5d47","size":4109,"kind":"geometry"}
+            {"id":16333664532,"name":"geometry-rows-48402074060-1-double-r1-R180","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:d73f14b7a8b5d570b77a58821e1b1b4883c6d7bfcb629caf1d150a4d69dc62bb","size":4156,"kind":"geometry"}
+            {"id":16334742667,"name":"geometry-rows-48402074060-1-double-r1-R30","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:1846163a49c35b10492bdcf4a8c420646d0f1910dc4c2b1e59d22420c5f3d653","size":4120,"kind":"geometry"}
+            {"id":16334637892,"name":"geometry-rows-48402074060-1-double-r1-R40","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:b3489256e00242bb3a1b4943f4b81faab7be4d2409dad85995ae781515eb18b3","size":4143,"kind":"geometry"}
+            {"id":16334897582,"name":"geometry-rows-48402074060-1-double-r1-R50","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:86b512c367dabb20459660ae946db57285e655e3a37c42886bfda71a85fdc6c8","size":4099,"kind":"geometry"}
+            {"id":16336276679,"name":"geometry-rows-48402074060-1-double-r1-R60","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:92584812c72b48cf0c2d9eb3133f0bf4380e1e9c996acc48616b2f0ffc4da99a","size":4129,"kind":"geometry"}
+            {"id":16336336385,"name":"geometry-rows-48402074060-1-double-r1-R70","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:d712aa6ef6e7cb3ac305738432c3936f86a1f5b4465a2350b3be3b166075f30b","size":4109,"kind":"geometry"}
+            {"id":16334083592,"name":"geometry-rows-48402074060-1-double-r1-R80","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:daf2f9089fba69de48165413e8f1455fd51cb9bbe960126e6414bc4b00fbd994","size":4114,"kind":"geometry"}
+            {"id":16336471542,"name":"geometry-rows-48402074060-1-double-r1-R90","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:3994b27c3686f49718787908199d90ba1ae03f2a45c87399a96f23300822dea1","size":4148,"kind":"geometry"}
+            {"id":16334479506,"name":"geometry-rows-48402074060-1-double-r14-R100","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:393a3365702934b0ca010c72535fa7035f4b557c3e1966ab177ec4e2dc69a708","size":4118,"kind":"geometry"}
+            {"id":16335592987,"name":"geometry-rows-48402074060-1-double-r14-R110","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:7b0079128fc34568f387e4c8cc1a8334914f1fa56378df6073943d1f28eeccf8","size":4097,"kind":"geometry"}
+            {"id":16336363872,"name":"geometry-rows-48402074060-1-double-r14-R120","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:d488d9026dd9a8f5539af830a2fffd38e042c14bbd7ef615c63bc3c221c80d77","size":4041,"kind":"geometry"}
+            {"id":16336473860,"name":"geometry-rows-48402074060-1-double-r14-R130","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:ef3b7f4eb7a6c5c0b87ca022909c3e4d5825dea20d7d4db203e1fdec404fb071","size":4115,"kind":"geometry"}
+            {"id":16336154488,"name":"geometry-rows-48402074060-1-double-r14-R140","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:0475094357904ab8dc02ce43c92db3ffbc10142cf542dc59435f169263a196df","size":4097,"kind":"geometry"}
+            {"id":16335942185,"name":"geometry-rows-48402074060-1-double-r14-R150","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:b4b5c84895c151d52b47c9f9e4ba66e8c8fedd20b0d2583cc3033a09f882aeed","size":4081,"kind":"geometry"}
+            {"id":16335742773,"name":"geometry-rows-48402074060-1-double-r14-R160","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:d8cd723a905a364991d75d206a8d8c4647bde3e3d2cbab747671d4186dc4e26d","size":4103,"kind":"geometry"}
+            {"id":16336591499,"name":"geometry-rows-48402074060-1-double-r14-R170","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:20a6358999af0e135335759817feeedb8be0dd1b70248b388fa19114a10593eb","size":4058,"kind":"geometry"}
+            {"id":16335238953,"name":"geometry-rows-48402074060-1-double-r14-R180","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:11b74bbeb14699ea0d134441b9f3876b23cbefa8c5976ee13658571c0c5519a9","size":4072,"kind":"geometry"}
+            {"id":16336193640,"name":"geometry-rows-48402074060-1-double-r14-R30","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:bc3b9e71cd6cc224fd49154b103388ab1b2afaacd411948cf1d98386e2b550cf","size":4046,"kind":"geometry"}
+            {"id":16336243581,"name":"geometry-rows-48402074060-1-double-r14-R40","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:6eafe5b0bf8362f59f061c1ad79ec9ed656c0e422e1134a016e86f7a58994f59","size":4095,"kind":"geometry"}
+            {"id":16335073682,"name":"geometry-rows-48402074060-1-double-r14-R50","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:ad263979828518dfd13c49a58a60783eed505a364237ee23db12d11f91ba0c30","size":4107,"kind":"geometry"}
+            {"id":16334678473,"name":"geometry-rows-48402074060-1-double-r14-R60","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:1025cc9e1c1a17bd2e7e523dd5e5789cfc3efb63c1180ac5e7bff3f2f30a6d24","size":4102,"kind":"geometry"}
+            {"id":16334918818,"name":"geometry-rows-48402074060-1-double-r14-R70","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:ab8a99bbbfc9569fe194cbe22c414266289fa5a8a4a009a095ae3d9e41cce89f","size":4058,"kind":"geometry"}
+            {"id":16335567959,"name":"geometry-rows-48402074060-1-double-r14-R80","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:28291407f97d38210cc5397a19be7a93db045ca3d2692de6f903eb3f570e196f","size":4040,"kind":"geometry"}
+            {"id":16336373974,"name":"geometry-rows-48402074060-1-double-r14-R90","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:4631a7e393874c37216ee744656dc1bf3c0923b0da25b2b07aac4507c59b49fe","size":4017,"kind":"geometry"}
+            {"id":16334783593,"name":"geometry-rows-48402074060-1-double-r4-R100","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:60b61365a24d3db1d85482774272c6717bdb6156ac1046e1160859743af2174e","size":4113,"kind":"geometry"}
+            {"id":16333379942,"name":"geometry-rows-48402074060-1-double-r4-R110","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:72c48579765be6e0d81d156e9c26a60e7c78699a1ba345c4dceb15476fda117e","size":4070,"kind":"geometry"}
+            {"id":16336342853,"name":"geometry-rows-48402074060-1-double-r4-R120","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:978b235df27e1feeaf0c6ac26c2d95df62b7b840bee537e9f388e781ec5f6629","size":4115,"kind":"geometry"}
+            {"id":16336273212,"name":"geometry-rows-48402074060-1-double-r4-R130","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:95c91f39fe446088f4fb19f5bf99ae3ee628f5739fa3056ff76a0c38e97e588b","size":4123,"kind":"geometry"}
+            {"id":16336153412,"name":"geometry-rows-48402074060-1-double-r4-R140","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:abf8e243d27cc19a26e8b2e5896cf5699c8c9cf786fa1f593cea41f5f55dfc72","size":4122,"kind":"geometry"}
+            {"id":16334713209,"name":"geometry-rows-48402074060-1-double-r4-R150","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:b661f0d5e0929473207a874b9f7d82e877c2326ef4d1254335858ea42b16d23b","size":4065,"kind":"geometry"}
+            {"id":16335058420,"name":"geometry-rows-48402074060-1-double-r4-R160","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:40bfc4ad521ef5daabfdcb4df91a1a93e40f00a2a04c91ab821793c681fb6784","size":4049,"kind":"geometry"}
+            {"id":16336512858,"name":"geometry-rows-48402074060-1-double-r4-R170","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:6b912ff43cff4290432bf948b021baf9456f448e165419b34b3aaa7edb67c13b","size":4076,"kind":"geometry"}
+            {"id":16335093622,"name":"geometry-rows-48402074060-1-double-r4-R180","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:662440f98df79b4a9bacd33b7e5b6f92dda616302e1f3c1de6265403b9888827","size":4110,"kind":"geometry"}
+            {"id":16335482120,"name":"geometry-rows-48402074060-1-double-r4-R30","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:5d2f1ed4cc47e66dc8cdbcf029a90c77380774ddece6df4c93fb8a6c38199912","size":4066,"kind":"geometry"}
+            {"id":16335906452,"name":"geometry-rows-48402074060-1-double-r4-R40","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:f787b638547d15e9998d136adc3f0e47959d9c81a766a27b8e8b6367819cb455","size":4106,"kind":"geometry"}
+            {"id":16336572265,"name":"geometry-rows-48402074060-1-double-r4-R50","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:7c5bdcd14ff80a791fdbb906bd50453f5f8faed674d1acfc870b2ed64b2c4f76","size":4056,"kind":"geometry"}
+            {"id":16335876551,"name":"geometry-rows-48402074060-1-double-r4-R60","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:c44b81d32e9513b71e3e9584575c7f0314362701cc8e67ed6bcdf513dab0942d","size":4030,"kind":"geometry"}
+            {"id":16334668475,"name":"geometry-rows-48402074060-1-double-r4-R70","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:08b2926bfe1449c9a1b941a7ae862aa3d78126f3a14a8be5f68e1bf14f9cc8aa","size":4088,"kind":"geometry"}
+            {"id":16333859408,"name":"geometry-rows-48402074060-1-double-r4-R90","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:6208bc30d629c3b24b9d6fdc2a90cb3f7f1810bffa78fc7a5ead455eca393421","size":4105,"kind":"geometry"}
+            {"id":16337005442,"name":"geometry-rows-48402074060-1-rectangle-r1-R120","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:6cb70d15c23b212a47def910ca43689f32afec2b1afb9dda768f82bdd5941a49","size":4311,"kind":"geometry"}
+            {"id":16334929381,"name":"geometry-rows-48402074060-1-rectangle-r14-R120","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:b0e078d048f65f9a5c477f05297b69538b2bd92d5bf9bdd8da0648ce4d1e3ea5","size":4205,"kind":"geometry"}
+            {"id":16336164839,"name":"geometry-rows-48402074060-1-rectangle-r4-R120","run":48402074060,"head_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","digest":"sha256:b94ce7d5d3ba8f11a090d5079a59a209773416d95b07920c4a47ccd1c4f42b1b","size":4217,"kind":"geometry"}
+            {"id":16357112708,"name":"recovered-rows-48451217008-1","run":48451217008,"head_sha":"58ce2f8dff303723b08da50b3a9f72c7e7a87995","digest":"sha256:316fc736efffabd74ef5f22623b8dd6926447dfd9240c08f3a614c0bad7ac8b6","size":4046,"kind":"recovery"}
+        run: |
+          python - <<'PY'
+          import concurrent.futures, hashlib, json, os, pathlib, subprocess, zipfile
+          root=pathlib.Path("runs")
+          root.mkdir(exist_ok=True)
+          items=[json.loads(s) for s in os.environ["MANIFEST"].splitlines() if s.strip()]
+          assert len(items)==52 and len({a["id"] for a in items})==52
+          sha=os.environ["SOURCE_SHA"]
+          repo=os.environ["GITHUB_REPOSITORY"]
+          (root/"manifest.json").write_text(json.dumps(items,indent=2)+"\n")
+          def fetch(a):
+              archive=root/f'{a["id"]}.zip'
+              with archive.open("wb") as f:
+                  subprocess.run(["gh","api",f'repos/{repo}/actions/artifacts/{a["id"]}/zip'],stdout=f,check=True)
+              if archive.stat().st_size!=a["size"] or hashlib.sha256(archive.read_bytes()).hexdigest()!=a["digest"].split(":")[1]:
+                  raise ValueError(f'artifact integrity mismatch: {a["id"]}')
+              if a["kind"]=="mesh":
+                  dest=root/"mesh-source"
+              elif a["kind"]=="geometry":
+                  dest=root/"geometry-collected"/str(a["id"])
+              else:
+                  dest=root/"geometry-collected"/"recovery"
+              dest.mkdir(parents=True,exist_ok=True)
+              with zipfile.ZipFile(archive) as z:
+                  for m in z.infolist():
+                      path=pathlib.PurePosixPath(m.filename)
+                      if path.is_absolute() or ".." in path.parts:
+                          raise ValueError("unsafe archive path")
+                      if m.is_dir():
+                          continue
+                      if a["kind"]=="mesh":
+                          allowed=m.filename in ("summary.csv","summary.json")
+                      else:
+                          allowed=path.name in ("row.json","recipe.json")
+                      if allowed:
+                          target=dest/path
+                          target.parent.mkdir(parents=True,exist_ok=True)
+                          target.write_bytes(z.read(m))
+              if a["kind"]!="mesh":
+                  result=[json.loads(p.read_text()) for p in dest.rglob("row.json")]
+                  assert len(result)==2, a["id"]
+                  assert all(r["git_sha"]==sha and r["physical"] is True for r in result), a["id"]
+              print("Verified",a["name"],flush=True)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+              list(pool.map(fetch,items))
+          mesh=json.loads((root/"mesh-source/summary.json").read_text())
+          assert mesh["complete"] is True and mesh["completed"]==192 and mesh["source_commits"]==[sha]
+          rows=[json.loads(p.read_text()) for p in (root/"geometry-collected").rglob("row.json")]
+          keys={(r["shape"],r["r_mm"],r["R_mm"],r["mesh"]["level"]) for r in rows}
+          expected={(s,r,R,l) for s in ("double","rectangle") for r in (1,4,14) for R in (range(30,181,10) if s=="double" else (120,)) for l in (3,4)}
+          assert len(rows)==102 and keys==expected
+          recovery=[json.loads(p.read_text()) for p in (root/"geometry-collected/recovery").rglob("row.json")]
+          assert {(r["shape"],r["r_mm"],r["R_mm"],r["mesh"]["level"]) for r in recovery}=={("double",4,80,3),("double",4,80,4)}
+          print("All 294 physical results accounted for",flush=True)
+          PY
+      - name: Build complete tables and browser report
+        run: |
+          python -B tools/geometry_study.py summary --out runs/geometry-collected --source-csv runs/mesh-source/summary.csv --source-report runs/mesh-source/summary.json
+          python -B tools/render_study_report.py --mesh runs/mesh-source --geometry runs/geometry-collected --out runs/study-report
+          cp runs/manifest.json runs/study-report/artifact-manifest.json
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          p=Path("runs/study-report")
+          data={"source_run":48402074060,"source_attempt":1,"source_sha":"814ca739febac9f4c6a74af9ff30e6701dd045b2","recovery_run":48451217008,"recovery_attempt":1,"consolidation_run":os.environ["GITHUB_RUN_ID"],"original_solves":292,"recovered_solves":2,"verified_artifacts":52}
+          (p/"recovery-provenance.json").write_text(json.dumps(data,indent=2)+"\n")
+          PY
+      - name: Upload verified complete report and numerical tables
+        uses: actions/upload-artifact@v4
+        with:
+          name: complete-t5-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: runs/study-report/**
+          if-no-files-found: error
+          retention-days: 90
