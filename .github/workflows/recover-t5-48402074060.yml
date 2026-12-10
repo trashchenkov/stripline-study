@@ -1,0 +1,177 @@
+name: Recover T5 full study (run 48402074060)
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/recover-t5-48402074060.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: recover-t5-48402074060
+  cancel-in-progress: false
+
+env:
+  PYTHONUTF8: '1'
+  SOURCE_RUN: '48402074060'
+  SOURCE_ATTEMPT: '1'
+  SOURCE_SHA: '814ca739febac9f4c6a74af9ff30e6701dd045b2'
+
+jobs:
+  recover:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      FEMM_MODE: windows
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '814ca739febac9f4c6a74af9ff30e6701dd045b2'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install verified FEMM 4.2
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $urls = @(
+            "https://downloads.sourceforge.net/project/femm/Current%20Version/femm42bin_x64_21Apr2019_release.exe",
+            "https://www.femm.info/doku/lib/exe/fetch.php?media=upload:files:femm42bin_x64_21apr2019.exe"
+          )
+          $installer = Join-Path $env:RUNNER_TEMP "femm42_setup.exe"
+          $expected = "17384E8990B6305EC8FFEF1F75B6EF091A266B6E49B30C151CD1DACA2E952043"
+          $verified = $false
+          for ($round=1; $round -le 4 -and -not $verified; $round++) {
+          foreach ($url in $urls) {
+            try {
+              Invoke-WebRequest -Uri $url -OutFile $installer -MaximumRedirection 10 -TimeoutSec 60
+              if ((Get-FileHash -Path $installer -Algorithm SHA256).Hash -ne $expected) {
+                throw "FEMM installer SHA256 mismatch"
+              }
+              $verified = $true
+              break
+            } catch {
+              Write-Warning "FEMM download failed: $_"
+            }
+          }
+            if (-not $verified -and $round -lt 4) { Start-Sleep -Seconds 10 }
+          }
+          if (-not $verified) { throw "Could not download a verified FEMM installer" }
+          $proc = Start-Process -FilePath $installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "FEMM installer exit $($proc.ExitCode)" }
+          $femm = @(
+            "C:\femm42\bin\femm.exe",
+            "C:\Program Files\femm42\bin\femm.exe",
+            "C:\Program Files (x86)\femm42\bin\femm.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $femm) { throw "femm.exe not found" }
+          "FEMM_EXE=$femm" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Recalculate only missing double-arc geometry
+        shell: pwsh
+        run: |
+          python -B -c "import os,subprocess,sys; sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(); assert sha==os.environ['SOURCE_SHA']; os.environ['GITHUB_SHA']=sha; sys.path.insert(0,'tools'); import geometry_study as g; sys.argv=['geometry_study.py','run','--shape','double','--r','4','--R','80','--out','runs/recovery','--timeout','1800']; g.main()"
+          if ($LASTEXITCODE -ne 0) { throw "Recovery calculation failed" }
+      - name: Upload recovered evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recovered-double-r4-R80-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            runs/recovery/**
+            !runs/recovery/**/*.node
+            !runs/recovery/**/*.ele
+            !runs/recovery/**/*.edge
+            !runs/recovery/**/*.pbc
+            !runs/recovery/**/*.poly
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Upload recovered rows
+        uses: actions/upload-artifact@v4
+        with:
+          name: recovered-rows-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            runs/recovery/**/row.json
+            runs/recovery/**/recipe.json
+          if-no-files-found: error
+          retention-days: 90
+
+  consolidate:
+    needs: recover
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '814ca739febac9f4c6a74af9ff30e6701dd045b2'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Read immutable source mesh summary
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48402074060
+          name: mesh-summary-48402074060-1
+          path: runs/mesh-source
+      - name: Read original geometry rows (attempt 1)
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48402074060
+          pattern: geometry-rows-48402074060-1-*
+          path: runs/geometry-collected
+      - name: Read two recovered results
+        uses: actions/download-artifact@v4
+        with:
+          name: recovered-rows-${{ github.run_id }}-${{ github.run_attempt }}
+          path: runs/recovered-rows
+      - name: Check source identity and exact recovery coverage
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          root=Path("runs/geometry-collected")
+          mesh=json.loads(Path("runs/mesh-source/summary.json").read_text())
+          sha=os.environ["SOURCE_SHA"]
+          assert mesh["complete"] and mesh["completed"] == 192 and mesh["source_commits"] == [sha]
+          old=[json.loads(p.read_text()) for p in root.rglob("row.json")]
+          new=[json.loads(p.read_text()) for p in Path("runs/recovered-rows").rglob("row.json")]
+          key=lambda r:(r["shape"],r["r_mm"],r["R_mm"],r["mesh"]["level"])
+          assert len(old)==100 and len({key(r) for r in old})==100
+          assert len(new)==2 and {key(r) for r in new}=={("double",4,80,3),("double",4,80,4)}
+          assert all(r["physical"] is True and r["git_sha"]==sha for r in old+new)
+          assert not ({key(r) for r in old} & {key(r) for r in new})
+          PY
+          mv runs/recovered-rows runs/geometry-collected/recovery
+      - name: Regenerate complete comparison and browser report
+        run: |
+          python -B tools/geometry_study.py summary --out runs/geometry-collected --source-csv runs/mesh-source/summary.csv --source-report runs/mesh-source/summary.json
+          python -B tools/render_study_report.py --mesh runs/mesh-source --geometry runs/geometry-collected --out runs/study-report
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          p=Path("runs/study-report")
+          data={"source_run":os.environ["SOURCE_RUN"],"source_attempt":os.environ["SOURCE_ATTEMPT"],"source_sha":os.environ["SOURCE_SHA"],"recovery_run":os.environ["GITHUB_RUN_ID"],"recovery_attempt":os.environ["GITHUB_RUN_ATTEMPT"],"recovered":[["double",4,80,3],["double",4,80,4]],"original_solves":292,"recovered_solves":2}
+          (p/"recovery-provenance.json").write_text(json.dumps(data,indent=2)+"\n")
+          PY
+      - name: Upload complete comparison
+        uses: actions/upload-artifact@v4
+        with:
+          name: complete-geometry-summary-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            runs/geometry-collected/geometry.csv
+            runs/geometry-collected/geometry-summary.json
+            runs/geometry-collected/comparison.csv
+          if-no-files-found: error
+          retention-days: 90
+      - name: Upload complete browser report with provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: complete-study-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: runs/study-report/**
+          if-no-files-found: error
+          retention-days: 90
